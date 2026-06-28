@@ -1,0 +1,7 @@
+VRAM Usage by Configuration (Qwen3.5-4B-MTP-Q5_K_M, RTX 3070 Ti 8GB):
+Config 1 - Baseline 4K:          4837 MiB (no MTP, no entropy)
+Config 2 - Entropy only 4K:      4837 MiB (entropy adds negligible VRAM)
+Config 3 - MTP only 4K:          5745 MiB (MTP adds ~908 MiB)
+Config 4 - MTP + Entropy 4K:     5745 MiB (same as MTP only)
+Config 5 - MTP + Entropy 160K:   7784 MiB (near OOM, 95% VRAM)
+Config 6 - Baseline 200K:        7206 MiB (88% VRAM)

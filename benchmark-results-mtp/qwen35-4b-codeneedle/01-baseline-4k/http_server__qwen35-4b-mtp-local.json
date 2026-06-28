@@ -1,0 +1,38 @@
+{
+  "files": [
+    "/home/lyndon/AI/codeneedle/fixtures/http_server.py"
+  ],
+  "model": "qwen35-4b-mtp-local",
+  "base_url": "http://127.0.0.1:8080",
+  "temperature": 0.0,
+  "max_tokens": 6000,
+  "relax_indent": true,
+  "results": [
+    {
+      "function": "_url_collapse_path",
+      "source_file": "/home/lyndon/AI/codeneedle/fixtures/http_server.py",
+      "passed": false,
+      "error": "HTTP 400: {\"error\":{\"code\":400,\"message\":\"request (11724 tokens) exceeds the available context size (4096 tokens), try increasing it\",\"type\":\"exceed_context_size_error\",\"n_prompt_tokens\":11724,\"n_ctx\":4096}}",
+      "primary_matched": 0,
+      "primary_total": 20,
+      "hallucinated": 0,
+      "bonus_matched": 0,
+      "latency_s": 0.05589538200001698,
+      "prompt_chars": 50555,
+      "response": ""
+    },
+    {
+      "function": "parse_request",
+      "source_file": "/home/lyndon/AI/codeneedle/fixtures/http_server.py",
+      "passed": false,
+      "error": "HTTP 400: {\"error\":{\"code\":400,\"message\":\"request (11716 tokens) exceeds the available context size (4096 tokens), try increasing it\",\"type\":\"exceed_context_size_error\",\"n_prompt_tokens\":11716,\"n_ctx\":4096}}",
+      "primary_matched": 0,
+      "primary_total": 20,
+      "hallucinated": 0,
+      "bonus_matched": 0,
+      "latency_s": 0.030280473998573143,
+      "prompt_chars": 50540,
+      "response": ""
+    }
+  ]
+}

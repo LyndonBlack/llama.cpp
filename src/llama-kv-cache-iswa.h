@@ -25,9 +25,11 @@ public:
                      uint32_t   n_seq_max,
                      uint32_t   n_ubatch,
                      uint32_t   n_pad,
+               llama_memory_t   mem_other,
         const layer_filter_cb & filter,
         const  layer_reuse_cb & reuse,
-        const std::function<ggml_type(int32_t il)> & layer_type_k_cb = {});
+        const std::function<ggml_type(int32_t il)> & layer_type_k_cb = {},
+        const  layer_share_cb & share);
 
     ~llama_kv_cache_iswa() = default;
 
