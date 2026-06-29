@@ -1308,11 +1308,8 @@ private:
                         return (il < (int32_t)lme.size() && lme[il] < thr) ? low : GGML_TYPE_Q8_0;
                     };
 
-                    cparams_mtp.layer_type_k_cb = [](void * user_data, int32_t il) -> ggml_type {
-                        auto & cb = *static_cast<std::function<ggml_type(int32_t)>*>(user_data);
-                        return cb(il);
-                    };
-                    cparams_mtp.layer_type_k_user_data = &mtp_entropy_cb;
+                    // MTP draft uses uniform K type — no entropy-guided mixed types needed for draft
+                    // (layer_type_k_cb omitted so MTP context defaults to type_k from -ctkd / params)
                 } else {
                     SRV_WRN("mtp: entropy profile skipped for MTP context: %s\n",
                             params_base.entropy_profile_path.c_str());
