@@ -12,10 +12,18 @@ from pathlib import Path
 import torch
 
 if 'NO_LOCAL_GGUF' not in os.environ:
-    sys.path.insert(1, str(Path(__file__).parent / 'gguf-py'))
+    sys.path.insert(0, str(Path(__file__).parent / 'gguf-py'))
 import gguf
 
-
+from conversion import (
+    ModelBase,
+    ModelType,
+    get_model_architecture,
+    get_model_class,
+    logger,
+    print_registered_models,
+    _mistral_common_installed,
+    _mistral_import_error_msg,
 )
 
 
