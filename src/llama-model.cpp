@@ -2256,8 +2256,8 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params, 
                                 nullptr,
                                 filter,
                                 nullptr,
-                                cparams.layer_type_k_cb,
-                                nullptr);
+                                nullptr,
+                                cparams.layer_type_k_cb);
                     }
                 }
             }

@@ -8,6 +8,12 @@
 #include "llama.h"
 #include "llama-entropy.h"
 #include "sampling.h"
+
+// Per-layer K cache type callback bridge (C function pointer API without user_data storage)
+static std::function<ggml_type(int32_t)> g_entropy_k_cb;
+static ggml_type entropy_k_cb_bridge(void *, int32_t il) {
+    return g_entropy_k_cb(il);
+}
 #include "speculative.h"
 #include "unicode.h"
 
@@ -1345,11 +1351,8 @@ common_init_result::common_init_result(common_params & params, bool model_only) 
 
     // Set per-layer K type callback from entropy profile
     if (params.entropy_layer_k_cb) {
-        cparams.layer_type_k_cb = [](void * user_data, int32_t il) -> ggml_type {
-            auto * cb = static_cast<std::function<ggml_type(int32_t)>*>(user_data);
-            return (*cb)(il);
-        };
-        cparams.layer_type_k_user_data = &params.entropy_layer_k_cb;
+        g_entropy_k_cb = params.entropy_layer_k_cb;
+        cparams.layer_type_k_cb = entropy_k_cb_bridge;
     }
 
 // [TAG_RS_STATE_ROLLBACK_SUPPORT]

@@ -49,6 +49,7 @@ llama_memory_hybrid_iswa::llama_memory_hybrid_iswa(
             [&](int32_t il) { return !hparams.is_recr(il); }
             : filter_attn,
         nullptr,
+        nullptr,
         layer_type_k_cb
     )),
     mem_recr(new llama_memory_recurrent(

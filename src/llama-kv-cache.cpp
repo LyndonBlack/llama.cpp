@@ -93,8 +93,8 @@ llama_kv_cache::llama_kv_cache(
            llama_memory_t   mem_other,
     const layer_filter_cb & filter,
     const  layer_reuse_cb & reuse,
-    const std::function<ggml_type(int32_t il)> & layer_type_k_cb,
-    const  layer_share_cb & share) :
+    const  layer_share_cb & share,
+    const std::function<ggml_type(int32_t il)> & layer_type_k_cb) :
     model(model), hparams(hparams), v_trans(v_trans),
     n_seq_max(n_seq_max), n_stream(unified ? 1 : n_seq_max), n_pad(n_pad), n_swa(n_swa), swa_type(swa_type),
     other(static_cast<llama_kv_cache *>(mem_other)),
@@ -275,7 +275,7 @@ llama_kv_cache::llama_kv_cache(
                             __func__, il, ggml_type_name(layer_type_k), ggml_type_name(type_k));
                 }
             }
-        } else if (turbo_k_adaptive_q8 && (il < (uint32_t) turbo_k_q8_first_n || il + (uint32_t) turbo_k_q8_last_n >= hparams.n_layer)) {
+        } else if (turbo_k_adaptive_q8 && (il < (uint32_t) turbo_k_q8_first_n || il + (uint32_t) turbo_k_q8_last_n >= hparams.n_layer())) {
             layer_type_k = GGML_TYPE_Q8_0;
             LLAMA_LOG_DEBUG("%s: layer %3d: adaptive K type = q8_0\n", __func__, il);
         }

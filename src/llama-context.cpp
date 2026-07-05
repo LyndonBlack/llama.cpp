@@ -91,8 +91,8 @@ llama_context::llama_context(
 
     // Per-layer K cache type callback for entropy-guided mixed precision
     if (params.layer_type_k_cb) {
-        cparams.layer_type_k_cb = [params](int32_t il) -> ggml_type {
-            return params.layer_type_k_cb(params.layer_type_k_user_data, il);
+        cparams.layer_type_k_cb = [cb = params.layer_type_k_cb](int32_t il) -> ggml_type {
+            return cb(nullptr, il);
         };
     }
 

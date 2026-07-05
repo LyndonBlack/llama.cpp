@@ -112,8 +112,8 @@ public:
                llama_memory_t   mem_other,
         const layer_filter_cb & filter,
         const  layer_reuse_cb & reuse,
-        const std::function<ggml_type(int32_t il)> & layer_type_k_cb = nullptr,
-        const  layer_share_cb & share);
+        const  layer_share_cb & share,
+        const std::function<ggml_type(int32_t il)> & layer_type_k_cb = {});
 
     ~llama_kv_cache() = default;
 
