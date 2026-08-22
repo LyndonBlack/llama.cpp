@@ -40,6 +40,7 @@ struct llama_cparams {
     bool entropy_calibration = false;
     std::function<ggml_type(int32_t il)> layer_type_k_cb;
     bool offload_kqv;
+    bool sched_async_cpu;
     bool flash_attn;
     bool auto_fa;
     bool fused_gdn_ar;       // use fused gated delta net (autoregressive)
