@@ -466,14 +466,15 @@ static fattn_vec_case_t ggml_cuda_get_fattn_vec_case(const int64_t head_size, co
     FATTN_VEC_CASES_ALL_D(Q8_0, BF16)
     FATTN_VEC_CASES_ALL_D(BF16, BF16)
 
-    // TurboQuant KV cache types. Only the combinations that have a compiled
-    // template instance are listed; anything else returns nullptr and the
-    // caller falls back to f16.
+    // TurboQuant KV cache types. These become reachable only because
+    // ggml_cuda_fattn_kv_type_supported() now accepts turbo types; without that the caller
+    // returns BEST_FATTN_KERNEL_NONE first and these rows are dead code.
     FATTN_VEC_CASES_ALL_D(F16,      TURBO2_0)
     FATTN_VEC_CASES_ALL_D(F16,      TURBO3_0)
     FATTN_VEC_CASES_ALL_D(F16,      TURBO4_0)
     FATTN_VEC_CASES_ALL_D(TURBO4_0, TURBO3_0)
     FATTN_VEC_CASES_ALL_D(TURBO6_0, TURBO3_0)
+    FATTN_VEC_CASES_ALL_D(Q8_0,     TURBO3_0)
 
     return nullptr;
 }
@@ -509,17 +510,25 @@ enum best_fattn_kernel {
 // K/V types for which there is a vector kernel template instance, other kernels convert these to f16:
 static bool ggml_cuda_fattn_kv_type_supported(const ggml_type type) {
     switch (type) {
-        case GGML_TYPE_F32:
-        case GGML_TYPE_F16:
-        case GGML_TYPE_BF16:
-        case GGML_TYPE_Q4_0:
-        case GGML_TYPE_Q4_1:
-        case GGML_TYPE_Q5_0:
-        case GGML_TYPE_Q5_1:
-        case GGML_TYPE_Q8_0:
-            return true;
-        default:
-            return false;
+    case GGML_TYPE_F32:
+    case GGML_TYPE_F16:
+    case GGML_TYPE_BF16:
+    case GGML_TYPE_Q4_0:
+    case GGML_TYPE_Q4_1:
+    case GGML_TYPE_Q5_0:
+    case GGML_TYPE_Q5_1:
+    case GGML_TYPE_Q8_0:
+    // TurboQuant types have their own FA vector kernel instances (see
+    // template-instances/fattn-vec-instance-*-turbo*.cu). They must be listed here or the
+    // caller returns BEST_FATTN_KERNEL_NONE and falls back to the dequant-then-attend path,
+    // which drifts badly with context (measured: 28.6 -> 16.6 t/s over 2000 tokens).
+    case GGML_TYPE_TURBO2_0:
+    case GGML_TYPE_TURBO3_0:
+    case GGML_TYPE_TURBO4_0:
+    case GGML_TYPE_TURBO6_0:
+        return true;
+    default:
+        return false;
     }
 }
 

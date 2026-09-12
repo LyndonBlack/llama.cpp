@@ -123,13 +123,15 @@ if (CUDAToolkit_FOUND)
         template-instances/fattn-vec-instance-f16-turbo3_0.cu
         template-instances/fattn-vec-instance-f16-turbo4_0.cu
         template-instances/fattn-vec-instance-turbo4_0-turbo3_0.cu
-        template-instances/fattn-vec-instance-turbo6_0-turbo3_0.cu)
+        template-instances/fattn-vec-instance-turbo6_0-turbo3_0.cu
+        template-instances/fattn-vec-instance-q8_0-turbo3_0.cu)
     add_compile_definitions(
         GGML_CUDA_FA_F16_TURBO2_0=1
         GGML_CUDA_FA_F16_TURBO3_0=1
         GGML_CUDA_FA_F16_TURBO4_0=1
         GGML_CUDA_FA_TURBO4_0_TURBO3_0=1
-        GGML_CUDA_FA_TURBO6_0_TURBO3_0=1)
+        GGML_CUDA_FA_TURBO6_0_TURBO3_0=1
+        GGML_CUDA_FA_Q8_0_TURBO3_0=1)
 
     ggml_add_backend_library(ggml-cuda
                              ${GGML_HEADERS_CUDA}
