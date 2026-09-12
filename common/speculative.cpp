@@ -2544,6 +2544,12 @@ common_speculative_init_result::common_speculative_init_result(
 
     if (spec_mtp) {
         cparams.ctx_type = LLAMA_CONTEXT_TYPE_MTP;
+
+        // Entropy Path B gives per layer mixed K types. The MTP draft shares the target's
+        // flash attention path, where mixed K types abort in common_batch_add, so the draft
+        // keeps a uniform K type. Entropy stays on the target context, which is what
+        // improves draft acceptance anyway.
+        cparams.layer_type_k_cb = nullptr;
     }
 
     // the draft context holds as many tokens per sequence as the target context
