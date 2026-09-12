@@ -99,6 +99,7 @@ llama_kv_cache_iswa::llama_kv_cache_iswa(
             v_trans, offload, unified, size_base, n_seq_max, n_pad,
             0, LLAMA_SWA_TYPE_NONE, mem_other_base, filter_base, reuse,
  share,
+ "base_",
  layer_type_k_cb);
 
  LLAMA_LOG_INFO("%s: creating     SWA KV cache, size = %u cells\n", __func__, size_swa);
@@ -108,6 +109,7 @@ llama_kv_cache_iswa::llama_kv_cache_iswa(
  v_trans, offload, unified, size_swa, n_seq_max, n_pad,
  hparams.n_swa, hparams.swa_type, mem_other_swa, filter_swa, reuse,
  share,
+ "swa_",
  layer_type_k_cb);
 }
 
@@ -212,7 +214,7 @@ llama_memory_context_ptr llama_kv_cache_iswa::init_batch(llama_batch_allocr & ba
 
         std::vector<llama_ubatch> ubatches;
         while (true) {
-            auto ubatch = balloc.split_equal(n_ubatch, !unified);
+            auto ubatch = balloc.split_equal(n_ubatch, !unified, 0);
 
             if (ubatch.n_tokens == 0) {
                 break;
