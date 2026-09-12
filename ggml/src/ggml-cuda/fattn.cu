@@ -466,6 +466,15 @@ static fattn_vec_case_t ggml_cuda_get_fattn_vec_case(const int64_t head_size, co
     FATTN_VEC_CASES_ALL_D(Q8_0, BF16)
     FATTN_VEC_CASES_ALL_D(BF16, BF16)
 
+    // TurboQuant KV cache types. Only the combinations that have a compiled
+    // template instance are listed; anything else returns nullptr and the
+    // caller falls back to f16.
+    FATTN_VEC_CASES_ALL_D(F16,      TURBO2_0)
+    FATTN_VEC_CASES_ALL_D(F16,      TURBO3_0)
+    FATTN_VEC_CASES_ALL_D(F16,      TURBO4_0)
+    FATTN_VEC_CASES_ALL_D(TURBO4_0, TURBO3_0)
+    FATTN_VEC_CASES_ALL_D(TURBO6_0, TURBO3_0)
+
     return nullptr;
 }
 

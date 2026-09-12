@@ -115,6 +115,22 @@ if (CUDAToolkit_FOUND)
     ggml_cuda_fattn_vec_instances(${CMAKE_CURRENT_SOURCE_DIR} SRCS)
     list(APPEND GGML_SOURCES_CUDA ${SRCS})
 
+    # TurboQuant KV cache vector kernel instances. Kept separate from the shared
+    # ggml_cuda_fattn_vec_instances() helper so the HIP and MUSA builds, which have
+    # no turbo instances, are not forced to provide them.
+    list(APPEND GGML_SOURCES_CUDA
+        template-instances/fattn-vec-instance-f16-turbo2_0.cu
+        template-instances/fattn-vec-instance-f16-turbo3_0.cu
+        template-instances/fattn-vec-instance-f16-turbo4_0.cu
+        template-instances/fattn-vec-instance-turbo4_0-turbo3_0.cu
+        template-instances/fattn-vec-instance-turbo6_0-turbo3_0.cu)
+    add_compile_definitions(
+        GGML_CUDA_FA_F16_TURBO2_0=1
+        GGML_CUDA_FA_F16_TURBO3_0=1
+        GGML_CUDA_FA_F16_TURBO4_0=1
+        GGML_CUDA_FA_TURBO4_0_TURBO3_0=1
+        GGML_CUDA_FA_TURBO6_0_TURBO3_0=1)
+
     ggml_add_backend_library(ggml-cuda
                              ${GGML_HEADERS_CUDA}
                              ${GGML_SOURCES_CUDA}
