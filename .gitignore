@@ -153,3 +153,6 @@ a.out.*
 
 AGENTS.local.md
 .pi/SYSTEM.md
+
+# Trained MTP eh_proj weight (128 MB binary training artifact, not source)
+mtp_eh_proj_weight
