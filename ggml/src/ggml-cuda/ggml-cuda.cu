@@ -1875,6 +1875,12 @@ static bool ggml_cuda_mul_mat_id_needs_sync(const ggml_tensor * dst, const int c
     const ggml_tensor * src0 = dst->src[0];
     const ggml_tensor * src1 = dst->src[1];
 
+    // ids may contain -1 (hot/cold expert-pack split): those ops deliberately skip the
+    // mmq/mmf fast paths and take the fallback below, which requires stream synchronization
+    if (dst->op_params[0] != 0) {
+        return true;
+    }
+
     if (src1->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32) {
         return true;
     }
