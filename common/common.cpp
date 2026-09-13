@@ -1434,8 +1434,8 @@ common_init_result::common_init_result(common_params & params, bool model_only) 
             else if (kt == "q8_0" || kt == "q8")         low_k_type = GGML_TYPE_Q8_0;
             else LOG_WRN("%s: unknown --entropy-low-k-type '%s', using q8_0\n", __func__, kt.c_str());
 
-            // Smooth threshold factor
-            const float cr = std::max(1.0f, params.entropy_prune_ratio);
+            // Scale the median threshold: higher ratio compresses more low-entropy layers
+            const float cr = std::max(1.0f, params.entropy_compression_ratio);
             const double threshold_factor = 0.8 + (cr - 1.0) * 0.3;
             const double threshold = median * threshold_factor;
 

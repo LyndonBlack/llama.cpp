@@ -1131,7 +1131,6 @@ size_t llama_context::get_sampled_probs_count(int32_t idx) {
     }
 }
 
-
 void llama_context::attach_threadpool(
            ggml_threadpool_t threadpool,
            ggml_threadpool_t threadpool_batch) {
@@ -1173,16 +1172,6 @@ void llama_context::set_entropy_calibration(bool enable) {
 
 void llama_context::set_cparams_layer_type_cb(const std::function<ggml_type(int32_t)> & cb) {
     cparams.layer_type_k_cb = cb;
-}
-
-void llama_context::set_prune_kv(const std::map<llama_pos, float> & importance, float keep_ratio) {
-    // Cast memory to KV cache to access prune_by_importance
-    auto * kv_cache = dynamic_cast<llama_kv_cache *>(memory.get());
-    if (!kv_cache) {
-        LLAMA_LOG_WARN("%s: memory is not a KV cache, cannot prune\n", __func__);
-        return;
-    }
-    kv_cache->prune_by_importance(importance, keep_ratio);
 }
 
 ggml_cgraph * llama_context::get_last_graph() const {
@@ -4116,26 +4105,6 @@ void llama_memory_seq_keep(
     }
 
     mem->seq_keep(seq_id);
-}
-
-void llama_memory_prune_by_importance(
-        struct llama_context * ctx,
-        const llama_pos * positions,
-        const float * scores,
-        int32_t n,
-        float keep_ratio) {
-    if (!ctx || !positions || !scores || n <= 0 || keep_ratio >= 1.0f) {
-        return;
-    }
-
-    // Build importance map from arrays
-    std::map<llama_pos, float> importance;
-    for (int32_t i = 0; i < n; ++i) {
-        importance[positions[i]] = scores[i];
-    }
-
-    // Dispatch to the KV cache implementation
-    ctx->set_prune_kv(importance, keep_ratio);
 }
 
 void llama_memory_seq_add(

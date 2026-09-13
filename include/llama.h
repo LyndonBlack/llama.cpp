@@ -767,18 +767,6 @@ extern "C" {
                  llama_pos p0,
                  llama_pos p1);
 
-    // Remove low-importance KV cells (entropy-guided pruning)
-    // positions: array of token positions to score
-    // scores: importance score for each position (higher = more important)
-    // n: number of position-score pairs
-    // keep_ratio: fraction of cells to keep (0.0-1.0)
-    LLAMA_API void llama_memory_prune_by_importance(
-            struct llama_context * ctx,
-            const llama_pos * positions,
-            const float * scores,
-            int32_t n,
-            float keep_ratio);
-
     // Removes all tokens that do not belong to the specified sequence
     LLAMA_API void llama_memory_seq_keep(
             llama_memory_t mem,
@@ -1454,7 +1442,6 @@ extern "C" {
                                 size_t num_trigger_tokens),
         "use llama_sampler_init_grammar_lazy_patterns instead");
 
-
     /// @details Lazy grammar sampler, introduced in https://github.com/ggml-org/llama.cpp/pull/9639
     /// @param trigger_patterns A list of patterns that will trigger the grammar sampler. Pattern will be matched from the start of the generation output, and grammar sampler will be fed content starting from its first match group.
     /// @param trigger_tokens A list of tokens that will trigger the grammar sampler. Grammar sampler will be fed content starting from the trigger token included.
@@ -1466,7 +1453,6 @@ extern "C" {
                             size_t num_trigger_patterns,
                const llama_token * trigger_tokens,
                             size_t num_trigger_tokens);
-
 
     /// NOTE: Avoid using on the full vocabulary as searching for repeated tokens can become slow. For example, apply top-k or top-p sampling first.
     LLAMA_API struct llama_sampler * llama_sampler_init_penalties(

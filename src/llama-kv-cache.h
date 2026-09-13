@@ -209,11 +209,6 @@ public:
     // return empty slot_info on failure
     slot_info find_slot(const llama_ubatch & ubatch, bool cont) const;
 
-    // entropy-guided eviction: keep only the top-K cells by importance in each stream
-    // importance[pos] = score for position pos (1.0 = most important, 0.0 = least)
-    // cells not in the map or with scores below the threshold are removed
-    void prune_by_importance(const std::map<llama_pos, float> & importance, float keep_ratio);
-
     // emplace the ubatch context into slot: [sinfo.idxs[0...ubatch.n_tokens - 1]]
     void apply_ubatch(const slot_info & sinfo, const llama_ubatch & ubatch);
 

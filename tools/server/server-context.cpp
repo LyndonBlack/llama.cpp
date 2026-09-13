@@ -1044,7 +1044,6 @@ private:
             load_progress_callback(0.0f, &load_progress_text);
         }
 
-
         SRV_INF("loading model '%s'\n", params.model.get_name().c_str());
         SRV_TRC("local path '%s'\n", params.model.path.c_str());
 
@@ -3734,59 +3733,6 @@ private:
 
                     // stop, do not retry with smaller batch size
                     throw std::runtime_error(err);
-                }
-            }
-
-            // Entropy-guided KV cache pruning after prompt processing
-            {
-                static std::unique_ptr<llama_entropy_profile> s_entropy_profile;
-                static bool s_entropy_loaded = false;
-                if (!s_entropy_loaded && !params_base.entropy_profile_path.empty()) {
-                    s_entropy_profile = std::make_unique<llama_entropy_profile>();
-                    if (s_entropy_profile->load(params_base.entropy_profile_path)) {
-                        SRV_INF("entropy profile loaded: %zu heads, mean=%.3f\n",
-                                s_entropy_profile->heads.size(), s_entropy_profile->mean_entropy);
-                    } else {
-                        SRV_WRN("failed to load entropy profile: %s\n", params_base.entropy_profile_path.c_str());
-                        s_entropy_profile.reset();
-                    }
-                    s_entropy_loaded = true;
-                }
-
-                for (auto & slot : slots) {
-                    if (slot.state == SLOT_STATE_DONE_PROMPT && s_entropy_profile) {
-                        const float keep_ratio = params_base.entropy_prune_ratio;
-                        if (keep_ratio < 1.0f) {
-                            SRV_INF("slot %d: pruning KV cache (keep %.0f%%)\n", slot.id, keep_ratio * 100.0f);
-
-                            // Build per-position importance arrays
-                            // Attention sinks (first tokens) get highest importance
-                            // Recent tokens (near end) get high importance too
-                            // Middle tokens get lower importance
-                            const auto n_pos = slot.prompt.n_tokens();
-                            const int32_t sink_n = std::min<int32_t>(256, n_pos / 4);
-                            std::vector<llama_pos> positions;
-                            std::vector<float> scores;
-                            positions.reserve(n_pos);
-                            scores.reserve(n_pos);
-
-                            for (int32_t p = 0; p < n_pos; ++p) {
-                                positions.push_back(p);
-                                // Attention sink: first sink_n tokens get high importance
-                                if (p < sink_n) {
-                                    scores.push_back(1.0f - (float)p / (float)sink_n * 0.3f);
-                                } else {
-                                    // Recent tokens get higher scores (preserves end of prompt)
-                                    float recency = (float)(p - sink_n) / (float)std::max(n_pos - sink_n, 1);
-                                    // Recent = high score (0.7 to 1.0), old = low (0.0 to 0.2)
-                                    scores.push_back(recency * 0.3f + 0.1f);
-                                }
-                            }
-
-                            llama_memory_prune_by_importance(ctx_tgt,
-                                positions.data(), scores.data(), (int32_t)positions.size(), keep_ratio);
-                        }
-                    }
                 }
             }
 

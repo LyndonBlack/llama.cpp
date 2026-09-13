@@ -117,7 +117,6 @@ struct llama_context {
     void set_flash_attn(bool enable);
     bool get_flash_attn() const;
     void set_entropy_calibration(bool enable);
-    void set_prune_kv(const std::map<llama_pos, float> & importance, float keep_ratio);
     void set_cparams_layer_type_cb(const std::function<ggml_type(int32_t)> & cb);
     ggml_cgraph * get_last_graph() const;
 
