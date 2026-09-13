@@ -925,6 +925,10 @@ public:
 
     void add_fused_node(llm_graph_fused_node result);
 
+    // MoE expert cache: record the per-layer flattened expert ids so a runtime re-pick can
+    // observe routing without the scheduler eval callback (which disables async CPU splits)
+    void add_moe_ids(int il, ggml_tensor * ids);
+
     const std::vector<llm_graph_fused_node> & get_fused_nodes() const { return fused_nodes; }
 
     void set_params(const llm_graph_params & params);
@@ -938,6 +942,10 @@ public:
     ggml_tensor * t_h_nextn     = nullptr; // [n_embd, n_outputs] hidden state before final output norm
 
     std::vector<ggml_tensor *> t_layer_inp;
+
+    // MoE expert cache: [layer, ids] pairs, one per packed layer (see build_moe_ffn).
+    // ids is the contiguous flattened router output, i.e. global expert ids.
+    std::vector<std::pair<int, ggml_tensor *>> t_moe_ids;
 
     std::vector<ggml_tensor *> t_sampled;
     std::vector<ggml_tensor *> t_sampled_probs;

@@ -2006,6 +2006,32 @@ void llama_model_base::init_moe_expert_cache() {
         }
         ggml_backend_tensor_set(l.moe_map_hot,  map_hot.data(),  0, n_expert*sizeof(int32_t));
         ggml_backend_tensor_set(l.moe_map_cold, map_cold.data(), 0, n_expert*sizeof(int32_t));
+
+        // host-side mirror of the pack, needed to re-elect residents at runtime
+        moe_cache.map_hot.push_back(map_hot);
+        std::vector<int32_t> slot_expert((size_t) S, -1);
+        for (int64_t e = 0; e < n_expert; e++) {
+            if (map_hot[e] >= 0) {
+                slot_expert[map_hot[e]] = (int32_t) e;
+            }
+        }
+        moe_cache.slot_expert.push_back(std::move(slot_expert));
+    }
+
+    moe_cache.active      = true;
+    moe_cache.n_slots     = n_slots;
+    moe_cache.pack_layers = pack_layers;
+    moe_cache.margin      = params.moe_cache_margin >= 1.0f ? params.moe_cache_margin : 1.2f;
+
+    // recent-use window (only packed layers need one)
+    moe_cache.count.assign(hparams.n_layer(), {});
+    for (int il : pack_layers) {
+        moe_cache.count[il].assign((size_t) layers[il].ffn_gate_exps->ne[2], 0);
+    }
+
+    moe_cache.layer_to_pack.assign(hparams.n_layer(), -1);
+    for (size_t ix = 0; ix < pack_layers.size(); ix++) {
+        moe_cache.layer_to_pack[pack_layers[ix]] = (int) ix;
     }
 
     pimpl->ctxs_bufs.emplace_back(ggml_context_ptr{ctx}, std::vector<ggml_backend_buffer_ptr>{});
@@ -2013,6 +2039,162 @@ void llama_model_base::init_moe_expert_cache() {
 
     LLAMA_LOG_INFO("%s: expert cache: %zu layers x %d slots, %.2f MiB uploaded to %s\n",
         __func__, pack_layers.size(), n_slots, total_bytes/1024.0/1024.0, ggml_backend_buft_name(buft));
+}
+
+// re-elect the resident experts of every hot pack from per-layer recent-use counts and
+// rewrite the packs in place. only the CONTENT of the pack tensors and the two id maps
+// changes, never their shape/type/address, so no graph rebuild is needed: the maps are
+// read inside the graph on every execution and the weights are read as mul_mat_id src0.
+// the caller must quiesce the compute backends first and must not be inside a graph.
+//
+// correct by construction: which experts are resident only decides which chain computes
+// them. a skipped (-1) row is exactly zero and the two chains are joined with a plain
+// add, so the output is identical for any resident set.
+void llama_model::moe_cache_accumulate(int il, const int32_t * ids, int64_t n) const {
+    if (il < 0 || il >= (int) moe_cache.count.size()) {
+        return;
+    }
+    auto & c = moe_cache.count[il];
+    if (c.empty()) {
+        return;
+    }
+
+    const int ix = il < (int) moe_cache.layer_to_pack.size() ? moe_cache.layer_to_pack[il] : -1;
+    const std::vector<int32_t> * m = ix >= 0 ? &moe_cache.map_hot[ix] : nullptr;
+
+    for (int64_t i = 0; i < n; i++) {
+        const int32_t e = ids[i];
+        if (e < 0 || e >= (int32_t) c.size()) {
+            continue;
+        }
+        c[e]++;
+        if (m) {
+            moe_cache.n_routed++;
+            moe_cache.n_routed_w++;
+            if (e < (int32_t) m->size() && (*m)[e] >= 0) {
+                moe_cache.n_resident++;
+                moe_cache.n_resident_w++;
+            }
+        }
+    }
+}
+
+int64_t llama_model::moe_cache_repick() const {
+    if (!moe_cache.active) {
+        return 0;
+    }
+
+    int64_t n_swapped = 0;
+    size_t  n_bytes   = 0;
+
+    std::vector<uint8_t> slab;
+
+    for (size_t ix = 0; ix < moe_cache.pack_layers.size(); ix++) {
+        const int il = moe_cache.pack_layers[ix];
+
+        auto & l = layers[il];
+        if (!l.ffn_gate_exps_hot || il >= (int) moe_cache.count.size() || moe_cache.count[il].empty()) {
+            continue;
+        }
+
+        const auto & c = moe_cache.count[il];
+
+        const int64_t n_expert = l.ffn_gate_exps->ne[2];
+        if ((int64_t) c.size() < n_expert) {
+            continue;
+        }
+        const int64_t S = (int64_t) moe_cache.slot_expert[ix].size();
+
+        std::vector<int32_t> & slot_expert = moe_cache.slot_expert[ix];
+        std::vector<int32_t> & map_hot     = moe_cache.map_hot[ix];
+
+        std::vector<char> resident(n_expert, 0);
+        for (int64_t s = 0; s < S; s++) {
+            if (slot_expert[s] >= 0) {
+                resident[slot_expert[s]] = 1;
+            }
+        }
+
+        // non-residents ranked by recent use (descending, ties by ascending id)
+        std::vector<std::pair<int32_t, int32_t>> ranked; // (-count, expert)
+        ranked.reserve(n_expert);
+        for (int64_t e = 0; e < n_expert; e++) {
+            if (!resident[e]) {
+                ranked.push_back({-c[e], (int32_t) e});
+            }
+        }
+        std::sort(ranked.begin(), ranked.end());
+
+        // greedy swap with hysteresis: install the most-used candidate only while it beats
+        // the coldest resident by the margin. without the margin this degenerates into the
+        // constant-swapping policy whose transfer cost is what killed the first attempt.
+        bool changed = false;
+        for (size_t next = 0; next < ranked.size(); next++) {
+            const int32_t cand_e = ranked[next].second;
+            const int32_t cand_c = -ranked[next].first;
+
+            int64_t coldest_s = -1;
+            int32_t coldest_c = 0x7fffffff;
+            for (int64_t s = 0; s < S; s++) {
+                const int32_t e  = slot_expert[s];
+                const int32_t cc = (e >= 0) ? c[e] : 0;
+                if (cc < coldest_c) {
+                    coldest_c = cc;
+                    coldest_s = s;
+                }
+            }
+            if (coldest_s < 0) {
+                break;
+            }
+            if ((float) cand_c <= moe_cache.margin * (float) coldest_c) {
+                break; // candidate order is descending, so nothing later can win either
+            }
+
+            const int32_t old_e = slot_expert[coldest_s];
+            slot_expert[coldest_s] = cand_e;
+            if (old_e >= 0) {
+                map_hot[old_e] = -1;
+                resident[old_e] = 0;
+            }
+            map_hot[cand_e] = (int32_t) coldest_s;
+            resident[cand_e] = 1;
+
+            const ggml_tensor * srcs[3] = { l.ffn_gate_exps, l.ffn_up_exps, l.ffn_down_exps };
+            ggml_tensor *       dsts[3] = { l.ffn_gate_exps_hot, l.ffn_up_exps_hot, l.ffn_down_exps_hot };
+            for (int t = 0; t < 3; t++) {
+                const size_t nb = srcs[t]->nb[2];
+                slab.resize(nb);
+                ggml_backend_tensor_get(srcs[t], slab.data(), (size_t) cand_e*nb, nb);
+                ggml_backend_tensor_set(dsts[t], slab.data(), (size_t) coldest_s*nb, nb);
+                n_bytes += nb;
+            }
+
+            n_swapped++;
+            changed = true;
+        }
+
+        if (changed) {
+            std::vector<int32_t> map_cold(n_expert);
+            for (int64_t e = 0; e < n_expert; e++) {
+                map_cold[e] = resident[e] ? -1 : (int32_t) e;
+            }
+            ggml_backend_tensor_set(l.moe_map_hot,  map_hot.data(),  0, n_expert*sizeof(int32_t));
+            ggml_backend_tensor_set(l.moe_map_cold, map_cold.data(), 0, n_expert*sizeof(int32_t));
+        }
+    }
+
+    moe_cache.n_repick++;
+    moe_cache.n_swapped   += n_swapped;
+    moe_cache.bytes_moved += n_bytes;
+
+    // clear the window so the next election reflects only what happened since this one
+    for (auto & c : moe_cache.count) {
+        std::fill(c.begin(), c.end(), 0);
+    }
+    moe_cache.n_routed_w   = 0;
+    moe_cache.n_resident_w = 0;
+
+    return n_swapped;
 }
 
 ggml_tensor * llama_model_base::create_tensor(llama_model_loader & ml, const LLM_TN_IMPL & tn, const std::initializer_list<int64_t> & ne, int flags) {
@@ -2936,6 +3118,11 @@ llama_model_params llama_model_default_params() {
         /*.kv_overrides                =*/ nullptr,
         /*.moe_cache_profile           =*/ nullptr,
         /*.moe_cache_slots             =*/ 0,
+        /*.moe_cache_refresh           =*/ 0,
+        /*.moe_cache_margin            =*/ 1.2f,
+        /*.moe_cache_refresh_grow      =*/ 1.0f,
+        /*.moe_cache_refresh_max       =*/ 8192,
+        /*.moe_cache_read_every        =*/ 50,
         /*.vocab_only                  =*/ false,
         /*.check_tensors               =*/ false,
         /*.use_extra_bufts             =*/ true,

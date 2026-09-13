@@ -344,6 +344,25 @@ extern "C" {
         const char * moe_cache_profile; // routing profile CSV from llama-moe-trace (NULL = disabled)
         int32_t      moe_cache_slots;   // experts cached per layer (0 = disabled)
 
+        // MoE expert cache: re-elect the resident experts every N decode tokens instead of
+        // keeping the load-time set fixed for the whole run (0 = disabled)
+        int32_t      moe_cache_refresh;
+        // hysteresis for the re-election: a non-resident expert must have been used this many
+        // times more than the coldest resident expert before it takes over its slot (>= 1.0)
+        float        moe_cache_margin;
+
+        // growth factor for the refresh interval: each successive interval is this many times
+        // the previous one, so re-elections front-load and then taper off (1.0 = fixed interval).
+        // the observation cadence within an interval is derived as interval/4
+        float        moe_cache_refresh_grow;
+        // upper bound on the refresh interval, in decode tokens
+        int32_t      moe_cache_refresh_max;
+
+        // observation cadence in decode tokens (0 = derived as interval/4). too sparse a
+        // sample elects on noise: ranking 256 experts to keep 32 needs far more than a
+        // handful of observations, and a bad election discards a good resident set
+        int32_t      moe_cache_read_every;
+
         // Keep the booleans together to avoid misalignment during copy-by-value.
         bool vocab_only;      // only load the vocabulary, no weights
         bool check_tensors;   // validate model tensor data

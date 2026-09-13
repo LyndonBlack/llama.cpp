@@ -595,6 +595,11 @@ struct common_params {
 
     std::string moe_cache_profile = ""; // MoE expert cache routing profile CSV (empty = disabled)
     int32_t     moe_cache_slots   = 0;  // MoE expert cache slots per layer (0 = disabled)
+    int32_t     moe_cache_refresh = 0;  // re-elect resident experts every N decode tokens (0 = off)
+    float       moe_cache_margin  = 1.2f; // hysteresis: how much hotter a challenger must be to evict
+    float       moe_cache_refresh_grow = 1.0f; // successive refresh intervals multiply by this (1.0 = fixed, the default)
+    int32_t     moe_cache_refresh_max  = 8192; // cap on the refresh interval, in decode tokens
+    int32_t     moe_cache_read_every   = 50;   // observation cadence in decode tokens (0 = interval/4)
 
     bool single_turn       = false; // single turn chat conversation
 

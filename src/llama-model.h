@@ -699,6 +699,66 @@ struct llama_model {
 
     std::vector<llama_layer> layers;
 
+    // --- MoE expert cache: runtime re-pick of the resident hot set -------------
+    // the pack tensors themselves live on llama_layer (see init_moe_expert_cache);
+    // this is the host-side bookkeeping needed to re-elect them during a run.
+    // mutable so the const model handle held by llama_context can drive it.
+    struct moe_cache_state {
+        bool    active  = false;
+        int64_t n_slots = 0;
+        float   margin  = 1.2f;
+
+        std::vector<int>                  pack_layers; // layer ids carrying a pack
+        std::vector<std::vector<int32_t>> map_hot;     // [pack ix][expert] -> slot or -1
+        std::vector<std::vector<int32_t>> slot_expert; // [pack ix][slot]   -> expert or -1
+
+        // recent-use window, [il][expert]; accumulated per decode token and cleared on
+        // every re-pick so elections are driven by recent use rather than the whole run
+        std::vector<std::vector<int32_t>> count;
+
+        std::vector<int> layer_to_pack; // [il] -> pack index, or -1 if the layer has no pack
+
+        // residency sampling: how often a routed expert was already resident. this is the
+        // direct measure of whether the re-election is helping - throughput alone cannot
+        // distinguish "the set is already good" from "the re-pick did nothing"
+        int64_t n_routed   = 0;
+        int64_t n_resident = 0;
+
+        // per-window residency (reset on every re-pick) so the effect of each individual
+        // election is readable directly instead of being back-solved from the cumulative one
+        int64_t n_routed_w   = 0;
+        int64_t n_resident_w = 0;
+
+        int64_t n_repick    = 0;
+        int64_t n_swapped   = 0;
+        size_t  bytes_moved = 0;
+
+        // the refresh config is logged once per process: the model is shared, so a second
+        // context (the MTP draft) would otherwise print the same line again
+        bool logged_enable = false;
+    };
+
+    mutable moe_cache_state moe_cache;
+
+    // record one decode step's routing for a single layer (ids are global expert ids)
+    void moe_cache_accumulate(int il, const int32_t * ids, int64_t n) const;
+
+    // re-elect the resident experts from the accumulated recent-use window and rewrite the
+    // hot packs in place. only the CONTENT of the pack tensors and the two id maps changes,
+    // never their shape/type/address, so no graph rebuild is needed: the maps are read
+    // inside the graph on every execution and the weights are read as mul_mat_id src0.
+    // the caller must make sure the compute backends are idle first
+    // (ggml_backend_sched_synchronize) and must never call this while a graph is in flight.
+    // returns the number of experts swapped, and clears the window
+    int64_t moe_cache_repick() const;
+
+    // refresh interval requested at load (0 = the resident set never changes)
+    int32_t moe_cache_refresh_interval() const { return params.moe_cache_refresh; }
+    // growth factor and cap for the successive refresh intervals
+    float   moe_cache_refresh_grow()     const { return params.moe_cache_refresh_grow; }
+    int32_t moe_cache_refresh_max()      const { return params.moe_cache_refresh_max; }
+    int32_t moe_cache_read_every()       const { return params.moe_cache_read_every; }
+
     //Dense linear projections for SentenceTransformers models like embeddinggemma
     // For Sentence Transformers models structure see
     // https://sbert.net/docs/sentence_transformer/usage/custom_models.html#structure-of-sentence-transformer-models

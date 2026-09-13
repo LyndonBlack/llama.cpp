@@ -285,6 +285,27 @@ private:
     // members
     //
 
+    // MoE expert cache runtime re-pick: observe the router ids during decode and re-elect
+    // the resident expert set once per interval (see llama_model::moe_cache_repick)
+    struct moe_cache_runtime {
+        bool    enabled  = false;
+        int64_t interval      = 0;    // current refresh interval, in decode tokens
+        int64_t interval_max  = 8192; // cap on the interval
+        float   grow          = 2.0f; // each successive interval is this many times the previous
+        int64_t read_every    = 1;    // current observation cadence, in decode tokens
+        int64_t read_every_fixed = 0; // explicit cadence (0 = derive from the interval)
+        int64_t n_decode      = 0;    // decode tokens since the last refresh
+        int64_t n_since_read  = 0;    // decode tokens since the last observation
+        int64_t n_repick      = 0;
+        std::vector<uint8_t> ids_buf;
+    };
+
+    moe_cache_runtime moe_rt;
+
+    // read the router ids produced by the graph that just ran, feed them to the model's
+    // recent-use window and re-elect the resident set when the interval elapses
+    void moe_cache_observe(const llama_ubatch & ubatch, llm_graph_result * res);
+
     const llama_model & model;
 
     llama_cparams cparams;

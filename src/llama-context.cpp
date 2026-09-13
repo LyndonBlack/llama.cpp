@@ -123,6 +123,33 @@ llama_context::llama_context(
     cparams.no_perf                 = params.no_perf;
     cparams.warmup                  = false;
 
+    // MoE expert cache: optional runtime re-pick of the resident expert set. the pack and its
+    // bookkeeping are built at load (llama_model::init_moe_expert_cache); with no refresh
+    // interval the resident set stays exactly as loaded. the re-elections front-load and then
+    // taper: each interval is `grow` times the previous one, and the observation cadence
+    // scales with it, so the steady-state cost approaches zero
+    moe_rt.interval     = (int64_t) model.moe_cache_refresh_interval();
+    moe_rt.interval_max = (int64_t) model.moe_cache_refresh_max();
+    moe_rt.grow         = model.moe_cache_refresh_grow() >= 1.0f ? model.moe_cache_refresh_grow() : 1.0f;
+    // observation cadence: explicit when requested, otherwise derived from the interval. a fixed
+    // cadence keeps the sample proportional to the window, which is what a reliable election needs
+    // - the derived one shrinks the sample exactly as the window grows, so late elections end up
+    // ranking 256 experts off a handful of observations and discard a good resident set
+    moe_rt.read_every_fixed = (int64_t) model.moe_cache_read_every();
+    moe_rt.read_every = moe_rt.read_every_fixed > 0 ? moe_rt.read_every_fixed
+                                                    : std::max<int64_t>(1, moe_rt.interval/4);
+    moe_rt.enabled      = moe_rt.interval > 0 && model.moe_cache.active;
+    if (!model.moe_cache.logged_enable && moe_rt.interval > 0) {
+        model.moe_cache.logged_enable = true;
+        if (moe_rt.enabled) {
+            LLAMA_LOG_INFO("%s: MoE expert cache refresh: first at %lld decode tokens, x%.2f growth, max %lld, observe every %lld, hysteresis %.2fx\n",
+                __func__, (long long) moe_rt.interval, (double) moe_rt.grow, (long long) moe_rt.interval_max,
+                (long long) moe_rt.read_every, model.moe_cache.margin);
+        } else {
+            LLAMA_LOG_WARN("%s: MoE expert cache refresh requested but no expert cache is active\n", __func__);
+        }
+    }
+
     // +1: id n_layer() taps the output of the last layer ("input" of the head)
     cparams.embeddings_layer_inp.resize(hparams.n_layer() + 1, false);
     embd_layer_inp.resize(hparams.n_layer() + 1);
@@ -1376,6 +1403,92 @@ bool llama_context::set_adapter_cvec(
     return res;
 }
 
+void llama_context::moe_cache_observe(const llama_ubatch & ubatch, llm_graph_result * res) {
+    if (!moe_rt.enabled || res == nullptr) {
+        return;
+    }
+
+    // decode-sized batches only: prompt routing is a different distribution (the load-time
+    // profile ignores prefill rows for the same reason) and decode is where the cached path
+    // actually pays - see the matching n_tokens condition in build_moe_ffn
+    if (ubatch.n_tokens > 8) {
+        return;
+    }
+
+    // only a context whose graph actually uses the packs may drive the refresh. with MTP there
+    // is a second (draft) context sharing this model and its graph carries no packs, so it would
+    // otherwise re-elect on an empty window - and, because the counters live on the shared model,
+    // clear the window the target context is still filling
+    if (res->t_moe_ids.empty()) {
+        return;
+    }
+
+    const int64_t n_tokens = (int64_t) ubatch.n_tokens;
+
+    moe_rt.n_decode     += n_tokens;
+    moe_rt.n_since_read += n_tokens;
+
+    // observations are SAMPLED. the synchronize + readback below is the only cost this feature
+    // adds, and it is per-step, so it is paid once every read_every decode tokens. the cadence
+    // grows in step with the refresh interval, which is what drives the steady-state cost to
+    // zero. uniform sampling is unbiased for a usage histogram
+    if (moe_rt.n_since_read >= moe_rt.read_every) {
+        moe_rt.n_since_read = 0;
+
+        const auto & ids = res->t_moe_ids;
+        if (!ids.empty()) {
+            // the ids were produced by the graph we just launched - wait for it so the copies
+            // below cannot read a half-written buffer
+            ggml_backend_sched_synchronize(sched.get());
+
+            for (const auto & [il, t] : ids) {
+                if (t == nullptr || il < 0 || il >= (int) model.moe_cache.count.size() ||
+                    model.moe_cache.count[il].empty()) {
+                    continue;
+                }
+                const size_t nb = ggml_nbytes(t);
+                if (nb == 0 || nb % sizeof(int32_t) != 0) {
+                    continue;
+                }
+                if (nb > moe_rt.ids_buf.size()) {
+                    moe_rt.ids_buf.resize(nb);
+                }
+                ggml_backend_tensor_get(t, moe_rt.ids_buf.data(), 0, nb);
+                model.moe_cache_accumulate(il, (const int32_t *) moe_rt.ids_buf.data(), (int64_t) (nb/sizeof(int32_t)));
+            }
+        }
+    }
+
+    if (moe_rt.interval > 0 && moe_rt.n_decode >= moe_rt.interval) {
+        // the window counters describe the interval that has just elapsed, i.e. the resident
+        // set as it stood BEFORE this re-election. read them before repick resets them
+        const double hit_w = model.moe_cache.n_routed_w > 0
+            ? 100.0*model.moe_cache.n_resident_w/model.moe_cache.n_routed_w : 0.0;
+        const double hit = model.moe_cache.n_routed > 0
+            ? 100.0*model.moe_cache.n_resident/model.moe_cache.n_routed : 0.0;
+
+        const int64_t n = model.moe_cache_repick();
+        moe_rt.n_repick++;
+
+        // taper before logging so the reported "next in" is the interval now in force
+        if (moe_rt.grow > 1.0f) {
+            moe_rt.interval = (int64_t) ((double) moe_rt.interval * (double) moe_rt.grow);
+            if (moe_rt.interval_max > 0 && moe_rt.interval > moe_rt.interval_max) {
+                moe_rt.interval = moe_rt.interval_max;
+            }
+        }
+        if (moe_rt.read_every_fixed <= 0) {
+            moe_rt.read_every = std::max<int64_t>(1, moe_rt.interval/4);
+        }
+        moe_rt.n_decode = 0;
+
+        LLAMA_LOG_INFO("%s: moe cache re-pick #%lld: %lld swapped, window hit %.1f%% (cum %.1f%%), next in %lld tokens, observe every %lld, %.2f MiB moved\n",
+            __func__, (long long) moe_rt.n_repick, (long long) n, hit_w, hit,
+            (long long) moe_rt.interval, (long long) moe_rt.read_every,
+            model.moe_cache.bytes_moved/1024.0/1024.0);
+    }
+}
+
 llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, llm_graph_type gtype, llama_memory_context_i * mctx, ggml_status & ret) {
     if (mctx && !mctx->apply()) {
         LLAMA_LOG_ERROR("%s: failed to apply memory context\n", __func__);
@@ -1442,6 +1555,10 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
         ret = status;
         return nullptr;
     }
+
+    // MoE expert cache: feed this step's routing into the recent-use window and re-elect the
+    // resident experts if the refresh interval has elapsed
+    moe_cache_observe(ubatch, res);
 
     ret = GGML_STATUS_SUCCESS;
 

@@ -2801,6 +2801,58 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
             params.moe_cache_slots = value;
         }
     ).set_env("LLAMA_ARG_MOE_CACHE_SLOTS"));
+    add_opt(common_arg(
+        {"--moe-cache-refresh"}, "N",
+        "re-elect the resident MoE experts starting after N decode tokens instead of keeping the load-time set fixed; the interval then grows geometrically (default: 0 = disabled)",
+        [](common_params & params, int value) {
+            if (value < 0) {
+                throw std::invalid_argument("invalid value");
+            }
+            params.moe_cache_refresh = value;
+        }
+    ).set_env("LLAMA_ARG_MOE_CACHE_REFRESH"));
+    add_opt(common_arg(
+        {"--moe-cache-margin"}, "F",
+        "re-election hysteresis: a non-resident expert must be this many times more used than the coldest resident expert to take over its slot (default: 1.2)",
+        [](common_params & params, const std::string & value) {
+            const float f = std::stof(value);
+            if (f < 1.0f) {
+                throw std::invalid_argument("invalid value");
+            }
+            params.moe_cache_margin = f;
+        }
+    ).set_env("LLAMA_ARG_MOE_CACHE_MARGIN"));
+    add_opt(common_arg(
+        {"--moe-cache-refresh-grow"}, "F",
+        "each successive re-election interval is this many times the previous one; 1.0 keeps a fixed interval, which measured better here because a growing gap lets the resident set go stale (default: 1.0)",
+        [](common_params & params, const std::string & value) {
+            const float f = std::stof(value);
+            if (f < 1.0f) {
+                throw std::invalid_argument("invalid value");
+            }
+            params.moe_cache_refresh_grow = f;
+        }
+    ).set_env("LLAMA_ARG_MOE_CACHE_REFRESH_GROW"));
+    add_opt(common_arg(
+        {"--moe-cache-refresh-max"}, "N",
+        "upper bound on the re-election interval in decode tokens (default: 8192)",
+        [](common_params & params, int value) {
+            if (value < 0) {
+                throw std::invalid_argument("invalid value");
+            }
+            params.moe_cache_refresh_max = value;
+        }
+    ).set_env("LLAMA_ARG_MOE_CACHE_REFRESH_MAX"));
+    add_opt(common_arg(
+        {"--moe-cache-read-every"}, "N",
+        "observe the router every N decode tokens; 0 derives it as a quarter of the current refresh interval, which shrinks the sample as the gap grows (default: 50)",
+        [](common_params & params, int value) {
+            if (value < 0) {
+                throw std::invalid_argument("invalid value");
+            }
+            params.moe_cache_read_every = value;
+        }
+    ).set_env("LLAMA_ARG_MOE_CACHE_READ_EVERY"));
     GGML_ASSERT(params.n_gpu_layers < 0); // string_format would need to be extended for a default >= 0
     add_opt(common_arg(
         {"-ngl", "--gpu-layers", "--n-gpu-layers"}, "N",

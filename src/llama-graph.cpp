@@ -1340,6 +1340,7 @@ void llm_graph_result::reset() {
 
     inputs.clear();
     fused_nodes.clear();
+    t_moe_ids.clear();
 
     buf_compute_meta.resize(ggml_tensor_overhead()*max_nodes + ggml_graph_overhead_custom(max_nodes, false));
 
@@ -1443,6 +1444,10 @@ llm_graph_input_i * llm_graph_result::add_input(llm_graph_input_ptr input) {
 
 void llm_graph_result::add_fused_node(llm_graph_fused_node result) {
     fused_nodes.push_back(result);
+}
+
+void llm_graph_result::add_moe_ids(int il, ggml_tensor * ids) {
+    t_moe_ids.emplace_back(il, ids);
 }
 
 void llm_graph_result::set_params(const llm_graph_params & params) {
@@ -2130,6 +2135,12 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
         ids_cold = ggml_reshape_2d(ctx0, ggml_get_rows(ctx0, moe_cache->moe_map_cold, ids_flat), n_expert_used, n_tokens);
         cb(ids_hot,  "ffn_moe_ids_hot",  il);
         cb(ids_cold, "ffn_moe_ids_cold", il);
+
+        // hand the flattened global expert ids to llama_context so a runtime re-pick can
+        // observe routing. ids_flat is contiguous, unlike selected_experts (a strided view)
+        if (res) {
+            res->add_moe_ids(il, ids_flat);
+        }
     }
 
     if (arch == LLM_ARCH_GROVEMOE && n_expert != hparams.n_expert) {
