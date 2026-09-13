@@ -2293,12 +2293,12 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
                                 gate_act = ggml_clamp(ctx0, gate_act, -INFINITY, limit);
                                 cb(gate_act, "ffn_moe_silu_clamped", il);
                                 cur = ggml_mul(ctx0, gate_act, up);
+                            }
+                            cb(cur, "ffn_moe_swiglu_limited", il);
+                            break;
                         }
-                        cb(cur, "ffn_moe_swiglu_limited", il);
-                        break;
                     }
                 }
-            }
 
                 if (has_gate) {
                     cur = ggml_swiglu_split(ctx0, cur, up);
